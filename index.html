@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta property="og:title" content="Você foi convidado!" />
+<meta property="og:description" content="Convite 50 anos do Erivelton." />
+<meta property="og:url" content="https://realizartproducao.github.io/convite50anoserivelton" />
+<meta property="og:image" content="https://realizartproducao.github.io/convite50anoserivelton/capa1200x630.jpg" />
+<style>
+  /* Reset básico e palco em proporção 1080x1920 (9:16), responsivo */
+  *{ box-sizing:border-box; }
+  /* Unidade de altura "visível": --vh vale 1% da altura REAL da área visível.
+     Em navegadores de celular, "100vh" é a altura com a barra de endereço
+     recolhida — maior que a área visível quando a barra está aparecendo —, o
+     que deixava o convite mais alto que a tela e cortava a parte de baixo.
+     Por isso toda altura abaixo usa var(--vh) no lugar de vh. Ordem de
+     prioridade: valor exato calculado por script (ver <head>), depois "dvh"
+     (altura dinâmica, nos navegadores que suportam) e, por último, "vh". */
+  :root{ --vh: 1vh; }
+  @supports (height: 1dvh){ :root{ --vh: 1dvh; } }
+  html,body{
+    margin:0; height:calc(var(--vh) * 100); background:#000; overflow:hidden; font-family: system-ui, sans-serif;
+    /* Impede o zoom nativo do navegador (pinch e duplo toque). Sem isso, um
+       toque duplo perto de um elemento pequeno (como o ícone de play/pausa)
+       faz alguns navegadores móveis ampliarem só aquele elemento na tela. */
+    touch-action: manipulation;
+  }
+  .stage{
+    position:relative;
+    margin:0 auto;
+    /* Palco 9:16 que cabe inteiro na área visível: limitado tanto pela
+       altura (telas largas, ex: notebook) quanto pela largura (telas
+       estreitas, ex: celular em pé). */
+    height:min(calc(var(--vh) * 100), calc(100vw * 16 / 9));
+    width:min(100vw, calc(var(--vh) * 100 * 9 / 16));
+    background:#000;
+    overflow:hidden;
+  }
+  .conv-page{ position:absolute; inset:0; display:none; }
+  .conv-page.active{ display:block; }
+  .bg{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+  .lnk{ position:absolute; cursor:pointer; background:transparent; } /* invisível no resultado final */
+
+  /* Vídeo (ou áudio com fundo) + ícone de play/pausa centralizado sobre ele */
+  .video-wrap, .audio-wrap{
+    position:absolute; inset:0; cursor:pointer;
+    /* Navegadores móveis desenham, por padrão, uma camada translúcida de
+       "realce de toque" sobre o elemento tocado. Como essas áreas cobrem a
+       tela inteira, o toque para dar play/pausa fazia a tela inteira piscar.
+       Aqui o realce, a seleção de texto e o menu de toque longo são desligados. */
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+    -webkit-user-select: none; user-select: none;
+    outline: none;
+  }
+  .video-wrap *, .audio-wrap *, .lnk{ -webkit-tap-highlight-color: transparent; }
+  .play-pause-icon{
+    position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+    /* Unidades relativas ao viewport (não px fixo): assim o ícone escala na
+       mesma proporção que o resto da página (que já usa %/vh/vw) sob
+       qualquer zoom do navegador, em vez de parecer crescer sozinho. */
+    width:calc(var(--vh) * 8); height:calc(var(--vh) * 8); max-width:15vw; max-height:15vw;
+    border-radius:50%;
+    background:rgba(0,0,0,0.45);
+    color:#fff; font-size:calc(var(--vh) * 3);
+    display:flex; align-items:center; justify-content:center;
+    opacity:0; pointer-events:none;
+    transition: opacity .25s ease;
+  }
+  .play-pause-icon.visible{ opacity:1; }
+
+  /* Player inferior sobre o vídeo (igual ao do aplicativo, mas sem as
+     etiquetas de tempo/duração, que existem só no editor).
+     Importante: tudo aqui usa uma única unidade de escala baseada em
+     min(vh, vw-equivalente) — a mesma técnica do ícone central de
+     play/pausa — para acompanhar corretamente a página em QUALQUER
+     proporção de tela (a página muda entre "altura cheia" e "largura
+     cheia" dependendo da forma da janela) e para nunca crescer fora de
+     proporção quando o navegador aplica zoom nativo (desktop ou mobile). */
+  .vid-ctrl-zone{
+    position:absolute; left:0; right:0; bottom:0;
+    height: min(calc(var(--vh) * 10), 17.8vw);
+  }
+  .vid-ctrl-bar{
+    position:absolute; left:0; right:0; bottom:0;
+    display:flex; align-items:center; gap: 0.5em;
+    padding: 0.45em 0.55em;
+    background: linear-gradient(to top, rgba(0,0,0,0.6), rgba(0,0,0,0));
+    cursor: default;
+    font-size: min(calc(var(--vh) * 3.8), 6.8vw); /* base de escala compartilhada por tudo dentro da barra */
+  }
+  .vid-ctrl-bar[hidden]{ display:none; }
+  .vid-ctrl-btn{
+    opacity: 0.6;
+    background: rgba(0,0,0,0.45);
+    border: 1px solid rgba(255,255,255,0.35);
+    color: #fff;
+    border-radius: 0.2em;
+    width: 1.6em; height: 1.6em;
+    font-size: 0.6em; /* tamanho do glyph ▶/■ dentro do botão */
+    display:flex; align-items:center; justify-content:center;
+    cursor:pointer;
+    flex-shrink:0;
+    transition: opacity .15s ease;
+  }
+  .vid-ctrl-btn:hover{ opacity: 0.95; }
+  .vid-ctrl-seek{
+    flex:1;
+    height: 1em;
+    opacity: 0.6;
+    accent-color: #fff;
+    transition: opacity .15s ease;
+  }
+  .vid-ctrl-seek:hover{ opacity: 0.95; }
+</style>
+<script>
+  // Mede a altura real da área visível (window.innerHeight) e a publica em
+  // --vh (1% dessa altura, em px). Roda já no <head>, antes de o convite ser
+  // desenhado, e de novo quando a barra de endereço do navegador móvel
+  // aparece/some ou o aparelho é girado.
+  (function(){
+    function setVh(){
+      document.documentElement.style.setProperty('--vh', (window.innerHeight * 0.01) + 'px');
+    }
+    setVh();
+    window.addEventListener('resize', setVh);
+    window.addEventListener('orientationchange', function(){ setTimeout(setVh, 200); });
+  })();
+</script>
+</head>
+<body>
+
+<div class="stage" id="stage">
+  <section class="conv-page" data-page="1">
+      <img class="bg" src="fundopagina1.jpg" alt="">
+<div class="audio-wrap"><audio class="conv-audio" data-persist="1" src="audiopagina1.mp3" loop></audio><div class="play-pause-icon"></div></div>
+<div class="lnk" style="left:1.8631831627341313%;top:76.78898835091734%;width:31.626346838638817%;height:7.941720178717588%" data-dest-type="url" data-dest="https://wa.me/5585992660801?text=Ol%C3%A1!%20Confirmo%20minha%20presen%C3%A7a%20no%20anivers%C3%A1rio%20do%20Erivelton."></div>
+      <div class="lnk" style="left:34.82503717586252%;top:76.78821058565039%;width:30.874814120687404%;height:7.834858721720408%" data-dest-type="url" data-dest="https://maps.app.goo.gl/rTYFCoK8Jajs2XFw6"></div>
+      <div class="lnk" style="left:66.84323399302136%;top:76.78821058565036%;width:30.87481412068739%;height:7.834858721720423%" data-dest-type="page" data-dest="2"></div>
+  </section>
+
+  <section class="conv-page" data-page="2" data-audio-from="1">
+      <img class="bg" src="fundopagina2.jpg" alt="">
+<div class="audio-wrap"><div class="play-pause-icon"></div></div>
+<div class="lnk" style="left:81.46976919549704%;top:3.7096774193548354%;width:14.925446200203908%;height:7.972350230414749%" data-dest-type="page" data-dest="1"></div>
+  </section>
+</div>
+
+<script>
+  // -----------------------------------------------------------------
+  // Navegação entre páginas do convite + reprodução de mídia
+  // -----------------------------------------------------------------
+  var pages = Array.prototype.slice.call(document.querySelectorAll('.conv-page'));
+
+  function pageEl(n){
+    return document.querySelector('.conv-page[data-page="' + n + '"]');
+  }
+
+  // autoplay=false na primeira chamada (página 1 ao carregar): o vídeo/áudio
+  // só deve começar depois que o usuário clicar (política de autoplay dos
+  // navegadores + comportamento pedido: ícone de play visível na página 1
+  // até o clique). Nas trocas de página seguintes (via clique em um link,
+  // que já é uma interação do usuário), autoplay=true por padrão.
+  // Música "ativa" de uma página: a própria (<audio> da página) ou, nas
+  // páginas seguintes a uma música marcada com "Tocar Nas Páginas Seguintes?
+  // Sim", a música da página de origem (data-audio-from).
+  function audioOf(sectionEl){
+    if (!sectionEl) return null;
+    var own = sectionEl.querySelector('.conv-audio');
+    if (own) return own;
+    var from = sectionEl.getAttribute('data-audio-from');
+    if (from){
+      var src = pageEl(from);
+      return src ? src.querySelector('.conv-audio') : null;
+    }
+    return null;
+  }
+
+  var currentAudio = null;     // música da página atualmente exibida
+  var musicUserPaused = false; // true se o usuário pausou essa música no ícone central
+
+  function showPage(n, autoplay){
+    if (autoplay === undefined) autoplay = true;
+    var targetEl = pageEl(n);
+    var targetAudio = audioOf(targetEl);
+    // Mesma música continuando de uma página para a outra: segue tocando sem
+    // reiniciar nem parar (e respeita uma pausa feita pelo usuário).
+    // Página sem música (nem herdada), como uma página ANTERIOR à da música:
+    // se uma música marcada com "Tocar Nas Páginas Seguintes? Sim" já estiver
+    // em andamento, ela continua (sem ser iniciada por esta página e sem
+    // parar). Só uma página com música própria a substitui.
+    var keepAudio = (!targetAudio && currentAudio && currentAudio.hasAttribute('data-persist')) ? currentAudio : null;
+    var sameAudio = !!targetAudio && targetAudio === currentAudio;
+    if (!sameAudio && !keepAudio) musicUserPaused = false;
+
+    pages.forEach(function(p){
+      var isTarget = p === targetEl;
+      p.classList.toggle('active', isTarget);
+      var video = p.querySelector('.conv-video');
+      var audio = p.querySelector('.conv-audio');
+      if (isTarget){
+        if (autoplay && video) video.play().catch(function(){});
+      } else {
+        if (video) video.pause();
+        // Só pausa a música se ela NÃO for a mesma que continua na página nova.
+        if (audio && audio !== targetAudio && audio !== keepAudio) audio.pause();
+      }
+    });
+
+    if (autoplay && targetAudio && !(sameAudio && musicUserPaused)){
+      if (targetAudio.paused) targetAudio.play().catch(function(){});
+    }
+    currentAudio = targetAudio || keepAudio;
+
+    // Atualiza o ícone central de play/pausa da música na página nova (a
+    // música pode já estar tocando, vinda da página anterior).
+    if (targetEl){
+      targetEl.querySelectorAll('.audio-wrap').forEach(function(w){
+        if (w.syncIcon) w.syncIcon();
+      });
+    }
+  }
+
+  // -----------------------------------------------------------------
+  // Ícone de play/pausa centralizado em cada vídeo: visível enquanto
+  // pausado; ao tocar, o vídeo toca e o ícone de pausa aparece por 1s e
+  // some sozinho; tocar novamente no vídeo alterna play/pausa a qualquer
+  // momento e volta a mostrar o ícone correspondente.
+  function setupVideoControls(){
+    var videos = document.querySelectorAll('.conv-video');
+    videos.forEach(function(video){
+      var wrap = video.parentElement;
+      var icon = wrap.querySelector('.play-pause-icon');
+      var hideTimer = null;
+
+      function updateIconLabel(){
+        icon.textContent = video.paused ? '▶' : '❚❚';
+      }
+      function flashIcon(){
+        updateIconLabel();
+        icon.classList.add('visible');
+      }
+
+      video.addEventListener('play', function(){
+        flashIcon();
+        clearTimeout(hideTimer);
+        hideTimer = setTimeout(function(){ icon.classList.remove('visible'); }, 1000);
+      });
+      video.addEventListener('pause', function(){
+        clearTimeout(hideTimer);
+        flashIcon(); // pausado: ícone de play fica visível até o próximo clique
+      });
+
+      // ---- Player inferior (play/pausa, parar, barra de progresso) ----
+      // Mesmo comportamento do player do aplicativo (editor), só que sem as
+      // etiquetas de tempo/duração, que existem apenas lá.
+      var zone = wrap.querySelector('.vid-ctrl-zone');
+      var bar = wrap.querySelector('.vid-ctrl-bar');
+      var barHideTimer = null;
+
+      if (bar) {
+        var playBtn = bar.querySelector('.vid-ctrl-play');
+        var stopBtn = bar.querySelector('.vid-ctrl-stop');
+        var seekEl = bar.querySelector('.vid-ctrl-seek');
+
+        function updateBarPlayLabel(){
+          playBtn.textContent = video.paused ? '▶' : '❚❚';
+        }
+        // O ícone do botão reflete o estado real do vídeo (evento nativo
+        // play/pause), não só o clique no próprio botão — assim ele fica
+        // sincronizado com o ícone central de play/pausa também.
+        video.addEventListener('play', updateBarPlayLabel);
+        video.addEventListener('pause', updateBarPlayLabel);
+        playBtn.addEventListener('click', function(){
+          if (video.paused) video.play().catch(function(){});
+          else video.pause();
+        });
+        stopBtn.addEventListener('click', function(){
+          video.pause();
+          video.currentTime = 0;
+        });
+        video.addEventListener('timeupdate', function(){
+          if (video.duration) seekEl.value = (video.currentTime / video.duration) * 100;
+        });
+        seekEl.addEventListener('input', function(){
+          if (video.duration) video.currentTime = (seekEl.value / 100) * video.duration;
+        });
+
+        // Impede que cliques/arrastes na barra cheguem ao clique de
+        // play/pausa do vídeo (wrap).
+        bar.addEventListener('pointerdown', function(ev){ ev.stopPropagation(); });
+        bar.addEventListener('click', function(ev){ ev.stopPropagation(); });
+
+        // A "zona" cobre a mesma faixa inferior, mas continua presente
+        // mesmo com a barra escondida — detecta o mouse chegando ali e
+        // reaparece o player enquanto o vídeo está tocando.
+        zone.addEventListener('mouseenter', function(){
+          clearTimeout(barHideTimer);
+          if (!video.paused) bar.hidden = false;
+        });
+        zone.addEventListener('mouseleave', function(){
+          clearTimeout(barHideTimer);
+          barHideTimer = setTimeout(function(){ bar.hidden = true; }, 1000);
+        });
+      }
+
+      // ---- Intervalo de tempo em que os links da página ficam clicáveis ----
+      // Só existe quando o usuário definiu início e fim válidos no editor
+      // (data-link-start-frame / data-link-end-frame, contados em frames com
+      // a taxa data-fps). Fora desse intervalo, os links da página ficam com
+      // "pointer-events:none": só são clicáveis a partir do frame de início
+      // e até o frame de fim definidos.
+      if (wrap.hasAttribute('data-link-start-frame') && wrap.hasAttribute('data-link-end-frame')) {
+        var linkFps = parseFloat(wrap.getAttribute('data-fps')) || 30;
+        var linkStartFrame = parseInt(wrap.getAttribute('data-link-start-frame'), 10);
+        var linkEndFrame = parseInt(wrap.getAttribute('data-link-end-frame'), 10);
+        var pageEl = wrap.closest('.conv-page');
+        var pageLinks = pageEl ? pageEl.querySelectorAll('.lnk') : [];
+        var linksOn = null;
+
+        function updateLinksClickable(mediaTime){
+          // Mesmo cálculo de frame usado no editor (tempo * fps). Durante a
+          // reprodução, usa o tempo exato do frame que está sendo exibido.
+          var t = (typeof mediaTime === 'number') ? mediaTime : video.currentTime;
+          var frame = Math.floor(t * linkFps + 0.001);
+          var withinInterval = frame >= linkStartFrame && frame <= linkEndFrame;
+          if (withinInterval === linksOn) return;
+          linksOn = withinInterval;
+          pageLinks.forEach(function(lnk){
+            lnk.style.pointerEvents = withinInterval ? '' : 'none';
+          });
+        }
+
+        // "timeupdate" só dispara ~4x por segundo, o que deixaria os links
+        // ativarem com atraso. Por isso, enquanto o vídeo toca, o estado é
+        // reavaliado a cada frame exibido (requestVideoFrameCallback, ou
+        // requestAnimationFrame nos navegadores sem esse recurso).
+        var linksLoopActive = false;
+        function linksLoop(now, meta){
+          if (video.paused || video.ended) { linksLoopActive = false; updateLinksClickable(); return; }
+          updateLinksClickable(meta && typeof meta.mediaTime === 'number' ? meta.mediaTime : undefined);
+          if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(linksLoop);
+          else requestAnimationFrame(linksLoop);
+        }
+        function startLinksLoop(){
+          if (linksLoopActive) return;
+          linksLoopActive = true;
+          linksLoop();
+        }
+        video.addEventListener('play', startLinksLoop);
+        video.addEventListener('playing', startLinksLoop);
+        video.addEventListener('pause', function(){ updateLinksClickable(); });
+        video.addEventListener('ended', function(){ updateLinksClickable(); });
+        video.addEventListener('timeupdate', function(){ if (!linksLoopActive) updateLinksClickable(); });
+        video.addEventListener('seeking', function(){ updateLinksClickable(); });
+        video.addEventListener('seeked', function(){ updateLinksClickable(); });
+        video.addEventListener('loadedmetadata', function(){ updateLinksClickable(); });
+        // Também atualiza durante o próprio arraste da bolinha do player
+        // inferior, para nunca ficar com o estado desatualizado.
+        if (bar) {
+          var seekElForLinks = bar.querySelector('.vid-ctrl-seek');
+          if (seekElForLinks) seekElForLinks.addEventListener('input', function(){
+            // o tempo do vídeo é ajustado pelo próprio input da barra; aqui só
+            // reavalia depois que ele foi aplicado
+            setTimeout(function(){ updateLinksClickable(); }, 0);
+          });
+        }
+        updateLinksClickable(); // estado inicial (vídeo começa em 0:00, pausado)
+        if (!video.paused) startLinksLoop();
+      }
+
+      wrap.addEventListener('click', function(){
+        if (video.paused) {
+          video.play().catch(function(){});
+          if (bar) { clearTimeout(barHideTimer); bar.hidden = false; }
+        } else {
+          video.pause();
+          if (bar) { clearTimeout(barHideTimer); bar.hidden = true; }
+        }
+      });
+
+      flashIcon(); // estado inicial: vídeo começa pausado, ícone de play visível
+    });
+  }
+
+  // Mesmo comportamento acima, mas para páginas com fundo (imagem) + áudio,
+  // sem vídeo: o ícone central de play/pausa controla a reprodução do áudio.
+  function setupAudioControls(){
+    var wraps = document.querySelectorAll('.audio-wrap');
+    wraps.forEach(function(wrap){
+      if (wrap.hasAttribute('data-audio-back')) return; // tratado em setupBackAudioControls
+      // Música da própria página ou, nas páginas seguintes (sem <audio>
+      // próprio), a música compartilhada da página de origem.
+      var audio = audioOf(wrap.closest('.conv-page'));
+      if (!audio) return;
+      var icon = wrap.querySelector('.play-pause-icon');
+      var hideTimer = null;
+
+      function updateIconLabel(){
+        icon.textContent = audio.paused ? '▶' : '❚❚';
+      }
+      function flashIcon(){
+        updateIconLabel();
+        icon.classList.add('visible');
+      }
+
+      audio.addEventListener('play', function(){
+        flashIcon();
+        clearTimeout(hideTimer);
+        hideTimer = setTimeout(function(){ icon.classList.remove('visible'); }, 1000);
+      });
+      audio.addEventListener('pause', function(){
+        clearTimeout(hideTimer);
+        flashIcon(); // pausado: ícone de play fica visível até o próximo clique
+      });
+      wrap.addEventListener('click', function(){
+        if (audio.paused) { musicUserPaused = false; audio.play().catch(function(){}); }
+        else { musicUserPaused = true; audio.pause(); }
+      });
+
+      // Ao chegar nesta página com a música já tocando (vinda da página
+      // anterior), o ícone fica escondido; se estiver pausada, mostra o play.
+      wrap.syncIcon = function(){
+        clearTimeout(hideTimer);
+        updateIconLabel();
+        if (audio.paused) icon.classList.add('visible');
+        else icon.classList.remove('visible');
+      };
+
+      flashIcon(); // estado inicial: áudio começa pausado, ícone de play visível
+    });
+  }
+
+  // Ícone central de play/pausa das páginas ANTERIORES à da música: controla a
+  // música marcada com "Sim" que estiver em andamento no momento (currentAudio).
+  // Sem música em andamento, fica escondido e o clique não faz nada.
+  function setupBackAudioControls(){
+    document.querySelectorAll('.audio-wrap[data-audio-back]').forEach(function(wrap){
+      var icon = wrap.querySelector('.play-pause-icon');
+      var hideTimer = null;
+      function activeMusic(){
+        return (currentAudio && currentAudio.hasAttribute('data-persist')) ? currentAudio : null;
+      }
+      function flashPause(){
+        icon.textContent = '❚❚';
+        icon.classList.add('visible');
+        clearTimeout(hideTimer);
+        hideTimer = setTimeout(function(){ icon.classList.remove('visible'); }, 1000);
+      }
+      wrap.syncIcon = function(){
+        clearTimeout(hideTimer);
+        var a = activeMusic();
+        if (a && a.paused){ icon.textContent = '▶'; icon.classList.add('visible'); }
+        else { icon.textContent = '❚❚'; icon.classList.remove('visible'); }
+      };
+      wrap.addEventListener('click', function(){
+        var a = activeMusic();
+        if (!a) return;
+        if (a.paused){ musicUserPaused = false; a.play().catch(function(){}); flashPause(); }
+        else { musicUserPaused = true; a.pause(); icon.textContent = '▶'; icon.classList.add('visible'); clearTimeout(hideTimer); }
+      });
+      wrap.syncIcon();
+    });
+  }
+
+  // Clique em qualquer retângulo de link: navega para outra página ou abre URL
+  document.addEventListener('click', function(ev){
+    var lnk = ev.target.closest('.lnk');
+    if (!lnk) return;
+    var destType = lnk.getAttribute('data-dest-type');
+    var dest = lnk.getAttribute('data-dest');
+    if (!dest) return;
+    if (destType === 'page') showPage(dest);
+    else window.open(dest, '_blank', 'noopener');
+  });
+
+  // Primeiro clique do usuário em qualquer lugar da página: libera o áudio
+  // da página atual (se houver) e o autoplay com som das próximas páginas.
+  // Se a página tiver vídeo, ou um ícone de play/pausa de áudio, o próprio
+  // clique neles já dispara isso — por isso ambos são ignorados aqui, senão
+  // o mesmo clique tocaria e pausaria o áudio ao mesmo tempo.
+  document.addEventListener('click', function(ev){
+    if (ev.target.closest('.audio-wrap') || ev.target.closest('.video-wrap')) return;
+    var activePage = document.querySelector('.conv-page.active');
+    if (activePage){
+      var audio = activePage.querySelector('.conv-audio');
+      if (audio && audio.paused) audio.play().catch(function(){});
+    }
+  }, { once: true, capture: true });
+
+  setupVideoControls();
+  setupAudioControls();
+  setupBackAudioControls();
+
+  // Bloqueio extra do zoom nativo: alguns navegadores (principalmente o
+  // Safari/iOS) ignoram "user-scalable=no" do <meta viewport> por questões
+  // de acessibilidade. O evento "gesturestart" (pinça com dois dedos) é
+  // específico do WebKit/Safari e cancelá-lo impede esse zoom nativo.
+  document.addEventListener('gesturestart', function(ev){ ev.preventDefault(); });
+
+  // Bloqueio do "zoom por duplo toque": impede que um toque duplo rápido em
+  // qualquer ponto (inclusive perto do ícone de play/pausa) faça o navegador
+  // ampliar apenas aquele elemento na tela.
+  var lastTouchEnd = 0;
+  document.addEventListener('touchend', function(ev){
+    var now = Date.now();
+    if (now - lastTouchEnd <= 350) ev.preventDefault();
+    lastTouchEnd = now;
+  }, { passive: false });
+
+  // Bloqueio do zoom nativo em desktop pelo "Ctrl + roda do mouse" (o
+  // navegador dispara "wheel" com ctrlKey=true tanto nesse atalho quanto no
+  // gesto de pinça do trackpad; cancelar o evento impede o zoom nativo).
+  window.addEventListener('wheel', function(ev){
+    if (ev.ctrlKey) ev.preventDefault();
+  }, { passive: false });
+  // Observação: o atalho de teclado "Ctrl + +/-" para zoom é controlado
+  // diretamente pelo navegador e nenhuma página consegue bloqueá-lo — por
+  // isso o ícone de play/pausa acima usa unidades relativas ao viewport
+  // (vh/vw) em vez de pixels fixos: caso esse zoom aconteça mesmo assim,
+  // tudo na página escala junto, na mesma proporção, em vez de só o ícone.
+
+  // Abre direto na página 1, mas sem iniciar vídeo/áudio automaticamente:
+  // a página 1 mostra o ícone de play visível, aguardando o toque do usuário.
+  showPage('1', false);
+</script>
+</body>
+</html>
